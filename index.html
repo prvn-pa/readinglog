@@ -169,6 +169,39 @@ function drawRating(rating, fonts) {
   }
 }
 
+function drawRibbon(label) {
+  const a = 55, b = 120, m = (a + b) / 2;      // band edges along the axes
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(0, a); ctx.lineTo(a, 0); ctx.lineTo(b, 0); ctx.lineTo(0, b);
+  ctx.closePath();
+  ctx.shadowColor = 'rgba(0,0,0,0.3)';
+  ctx.shadowBlur = 6 * SCALE;
+  ctx.shadowOffsetX = 2 * SCALE; ctx.shadowOffsetY = 3 * SCALE;
+  ctx.fillStyle = '#b3402a';
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+
+  // thin stitched edge lines
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+  ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+  for (const d of [a + 6, b - 6]) {
+    ctx.beginPath(); ctx.moveTo(0, d); ctx.lineTo(d, 0); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  // label, rotated along the band
+  ctx.translate(m / 2, m / 2);
+  ctx.rotate(-Math.PI / 4);
+  ctx.fillStyle = '#fff';
+  ctx.font = '600 15px Poppins, "Noto Sans Tamil", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, 0, 1);
+  ctx.restore();
+}
+
 function render(cover) {
   const fonts = FONTS[$('fontset').value];
   ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
@@ -210,6 +243,7 @@ function render(cover) {
   if ($('completed').value.trim()) ctx.fillText(`completed on: ${$('completed').value}`, margin, y);
 
   drawRating(Math.max(0, Math.min(5, parseFloat($('rating').value) || 0)), fonts);
+  drawRibbon('Reading Update');
 }
 
 async function generate() {
@@ -220,6 +254,7 @@ async function generate() {
       document.fonts.load(`30px ${f.title}`, $('title').value),
       document.fonts.load(`20px ${f.text}`, $('author').value),
       document.fonts.load(`16px ${f.text}`, 'My Rating'),
+      document.fonts.load('600 15px Poppins', 'Reading Update'),
     ]);
     const file = $('imageFile').files[0];
     const img = file ? await loadImageFromFile(file) : await loadImageFromUrl($('imageUrl').value.trim());
