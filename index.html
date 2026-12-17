@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book Poster Generator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@400&family=Poppins:wght@400&family=Tilt+Warp&family=Tiro+Tamil&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#f6f4ef; --card:#fff; --ink:#222; --muted:#777; --line:#ddd8cc; --accent:#2b2b2b; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#1b1b1a; --card:#262625; --ink:#eee; --muted:#9a9a94; --line:#3a3a37; --accent:#eee; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width: 1000px; margin: 0 auto; padding: 24px 16px 48px; display:grid; gap:24px;
+         grid-template-columns: minmax(280px, 380px) 1fr; align-items:start; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+  h1 { grid-column: 1 / -1; font-size: 1.4rem; margin: 0; }
+  form, .preview { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  label { display:block; font-size:.8rem; color:var(--muted); margin: 12px 0 4px; }
+  label:first-child { margin-top:0; }
+  input, select { width:100%; padding:9px 10px; font:inherit; color:var(--ink); background:transparent;
+                  border:1px solid var(--line); border-radius:8px; }
+  .row { display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
+  .actions { display:flex; gap:10px; margin-top:18px; flex-wrap:wrap; }
+  button { font:inherit; padding:10px 16px; border-radius:8px; border:1px solid var(--accent);
+           background:var(--accent); color:var(--card); cursor:pointer; }
+  button.secondary { background:transparent; color:var(--ink); border-color:var(--line); }
+  .preview { text-align:center; }
+  canvas { max-width:100%; height:auto; border-radius:6px; box-shadow:0 2px 12px rgba(0,0,0,.15); }
+  #msg { font-size:.85rem; color:#b3402a; min-height:1.2em; margin-top:10px; }
+  .hint { font-size:.75rem; color:var(--muted); margin-top:4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Book Poster Generator</h1>
+
+  <form id="form" autocomplete="off">
+    <label for="imageUrl">Cover image URL</label>
+    <input id="imageUrl" type="url" placeholder="https://...jpg"
+           value="https://m.media-amazon.com/images/I/71joRDxcIML._UF1000,1000_QL80_.jpg">
+    <div class="hint">If the URL fails (some sites block it), upload the image instead:</div>
+    <input id="imageFile" type="file" accept="image/*" style="margin-top:6px">
+
+    <label for="title">Title</label>
+    <input id="title" value="பண்படுதல்">
+
+    <label for="author">Author</label>
+    <input id="author" value="ஜெயமோகன்">
+
+    <div class="row">
+      <div>
+        <label for="genre">Genre</label>
+        <input id="genre" value="Non-Fiction">
+      </div>
+      <div>
+        <label for="completed">Completed on</label>
+        <input id="completed" value="Feb 14, 2025">
+      </div>
+    </div>
+
+    <div class="row">
+      <div>
+        <label for="rating">Rating (0–5)</label>
+        <input id="rating" type="number" min="0" max="5" step="0.5" value="5">
+      </div>
+      <div>
+        <label for="fontset">Fonts</label>
+        <select id="fontset">
+          <option value="tamil">Tamil (Tiro / Noto Sans)</option>
+          <option value="latin">Latin (Tilt Warp / Poppins)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button type="submit">Generate</button>
+      <button type="button" class="secondary" id="dl">Download JPG</button>
+    </div>
+    <div id="msg"></div>
+  </form>
+
+  <section class="preview">
+    <canvas id="poster"></canvas>
+  </section>
+</main>
+
+<script>
+const W = 640, H = 960, SCALE = 2;           // renders at 1280x1920 for sharpness
+const FONTS = {
+  tamil: { title: '"Tiro Tamil"',  text: '"Noto Sans Tamil"' },
+  latin: { title: '"Tilt Warp"',   text: '"Poppins"' },
+};
+const $ = id => document.getElementById(id);
+const canvas = $('poster'), ctx = canvas.getContext('2d');
+canvas.width = W * SCALE; canvas.height = H * SCALE;
+
+function loadImageFromUrl(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';           // needed so the canvas can be exported
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Could not load the image URL (blocked or invalid). Try uploading the file instead.'));
+    img.src = url;
+  });
+}
+function loadImageFromFile(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Could not read the uploaded image.'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+function wrapText(text, font, maxWidth) {
+  ctx.font = font;
+  const words = text.split(/\s+/).filter(Boolean), lines = [];
+  let line = '';
+  for (const w of words) {
+    const test = line ? line + ' ' + w : w;
+    if (ctx.measureText(test).width > maxWidth && line) { lines.push(line); line = w; }
+    else line = test;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function starPath(cx, cy, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const rad = i % 2 === 0 ? r : r * 0.45;
+    const a = -Math.PI / 2 + i * Math.PI / 5;
+    const x = cx + rad * Math.cos(a), y = cy + rad * Math.sin(a);
+    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+  }
+  ctx.closePath();
+}
+
+function drawRating(rating, fonts) {
+  const full = Math.floor(rating);
+  const half = rating - full >= 0.5 ? 1 : 0;
+  const size = 34, gap = 10, total = 5 * size + 4 * gap;
+  const startX = (W - total) / 2;
+
+  ctx.fillStyle = '#000';
+  ctx.font = `16px ${fonts.text}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  const labelY = H - 110;
+  ctx.fillText('My Rating:', W / 2, labelY);
+  ctx.textAlign = 'left';
+
+  const cy = labelY + 15 + size / 2;
+  for (let i = 0; i < 5; i++) {
+    const cx = startX + i * (size + gap) + size / 2, r = size / 2;
+    starPath(cx, cy, r);
+    ctx.lineWidth = 1.5; ctx.strokeStyle = '#222'; ctx.stroke();
+    if (i < full) { ctx.fillStyle = '#222'; ctx.fill(); }
+    else if (i === full && half) {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(cx - r, cy - r, r, size); ctx.clip();
+      starPath(cx, cy, r); ctx.fillStyle = '#222'; ctx.fill();
+      ctx.restore();
+    }
+  }
+}
+
+function render(cover) {
+  const fonts = FONTS[$('fontset').value];
+  ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+  ctx.fillStyle = '#e4e0d8';
+  ctx.fillRect(0, 0, W, H);
+
+  // Cover: width 380, capped in height so the text still fits
+  let cw = 380, ch = cw * cover.naturalHeight / cover.naturalWidth;
+  const maxH = 520;
+  if (ch > maxH) { ch = maxH; cw = ch * cover.naturalWidth / cover.naturalHeight; }
+  const cx = (W - cw) / 2, cy = 80;
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.35)';
+  ctx.shadowBlur = 14 * SCALE;
+  ctx.shadowOffsetX = 8 * SCALE; ctx.shadowOffsetY = 12 * SCALE;
+  ctx.drawImage(cover, cx, cy, cw, ch);
+  ctx.restore();
+  ctx.drawImage(cover, cx, cy, cw, ch);
+
+  // Text
+  const margin = 40, maxW = W - 2 * margin;
+  let y = cy + ch + 40 + 20;
+  ctx.fillStyle = '#000';
+  ctx.textBaseline = 'top';
+
+  const titleFont = `30px ${fonts.title}`;
+  for (const line of wrapText($('title').value.toUpperCase(), titleFont, maxW)) {
+    ctx.font = titleFont;
+    ctx.fillText(line, margin, y);
+    y += 30 * 1.35;
+  }
+  y += 8;
+  ctx.font = `20px ${fonts.text}`;
+  ctx.fillText(`by ${$('author').value}`, margin, y);
+  y += 34;
+  ctx.font = `18px ${fonts.text}`;
+  if ($('genre').value.trim()) { ctx.fillText(`genre: ${$('genre').value}`, margin, y); y += 28; }
+  if ($('completed').value.trim()) ctx.fillText(`completed on: ${$('completed').value}`, margin, y);
+
+  drawRating(Math.max(0, Math.min(5, parseFloat($('rating').value) || 0)), fonts);
+}
+
+async function generate() {
+  const msg = $('msg'); msg.textContent = '';
+  try {
+    const f = FONTS[$('fontset').value];
+    await Promise.all([
+      document.fonts.load(`30px ${f.title}`, $('title').value),
+      document.fonts.load(`20px ${f.text}`, $('author').value),
+      document.fonts.load(`16px ${f.text}`, 'My Rating'),
+    ]);
+    const file = $('imageFile').files[0];
+    const img = file ? await loadImageFromFile(file) : await loadImageFromUrl($('imageUrl').value.trim());
+    render(img);
+  } catch (e) { msg.textContent = e.message; }
+}
+
+$('form').addEventListener('submit', e => { e.preventDefault(); generate(); });
+$('dl').addEventListener('click', () => {
+  try {
+    canvas.toBlob(blob => {
+      if (!blob) { $('msg').textContent = 'Generate a poster first.'; return; }
+      const a = document.createElement('a');
+      const name = ($('title').value || 'book').replace(/[\s\/]+/g, '_').slice(0, 30);
+      a.href = URL.createObjectURL(blob); a.download = `${name}_poster.jpg`; a.click();
+    }, 'image/jpeg', 0.92);
+  } catch (e) {
+    $('msg').textContent = 'The image host blocks exporting. Upload the cover file instead of using the URL.';
+  }
+});
+
+document.fonts.ready.then(generate);
+</script>
+</body>
+</html>
